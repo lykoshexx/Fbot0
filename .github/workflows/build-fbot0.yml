@@ -1,0 +1,57 @@
+name: Build Fbot0 APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Join the model parts
+        run: |
+          if [ -f model.npz.part1 ]; then
+            cat model.npz.part1 model.npz.part2 > model.npz
+            rm -f model.npz.part1 model.npz.part2
+          fi
+          ls -la model.npz
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip autoconf automake libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev \
+            build-essential ccache libltdl-dev
+
+      - name: Install buildozer
+        run: pip install --upgrade pip wheel "cython<3" buildozer virtualenv
+
+      - name: Cache Android tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            .buildozer
+          key: buildozer-${{ hashFiles('buildozer.spec') }}
+
+      - name: Build the APK
+        run: buildozer -v android debug
+
+      - name: Keep the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fbot0-apk
+          path: bin/*.apk
