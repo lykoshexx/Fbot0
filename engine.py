@@ -110,6 +110,16 @@ class Engine:
             sys.path.insert(0, self.dir)
         import fbot7_tools as ft            # imports fbot7 as well
         fb = ft.install()                    # chat turns now understand <CALL> tool requests
+        self.net_error = None
+        _orig_get = ft._get_json             # the search tool swallows network errors: note the last one
+
+        def _noting_get(url):
+            try:
+                return _orig_get(url)
+            except Exception as ex:
+                self.net_error = "%s: %s" % (type(ex).__name__, ex)
+                raise
+        ft._get_json = _noting_get
         ft.NOTES_PATH = os.path.join(self.notes_dir, "notebook.json")
         with contextlib.redirect_stdout(io.StringIO()):
             fb.load_settings()
@@ -178,6 +188,7 @@ class Engine:
     def reply(self, user, on_text=None):
         """One chat turn. on_text(text_so_far) is called while the reply is being written."""
         fb = self.fb
+        self.net_error = None
         cap = _Capture(on_text)
         with contextlib.redirect_stdout(cap):
             new_ids = fb.stream_generate(self.gpt, self.tok, user, obs=fb.CURRENT_OBS["text"])
@@ -190,4 +201,7 @@ class Engine:
                 fb.HISTORY.append((user, " ".join(m.group(1).split())))
                 fb._trim_history()
                 self.save_history()
-        return current_reply(cap.buf), tool_used(cap.buf)
+        text, tool = current_reply(cap.buf), tool_used(cap.buf)
+        if tool and tool.startswith("search") and text == self.ft.NOTHING_FOUND and self.net_error:
+            text = "I could not reach the internet for that search.\n(" + self.net_error[:200] + ")"
+        return text, tool
