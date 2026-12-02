@@ -6,7 +6,7 @@ source.dir = .
 source.include_exts = py,json,npz,png
 source.exclude_dirs = .github,bin,.buildozer
 version = 1.0
-requirements = python3==3.10.10,hostpython3==3.10.10,kivy==2.2.1,numpy
+requirements = python3==3.10.10,hostpython3==3.10.10,kivy==2.2.1,numpy,openssl,certifi
 p4a.branch = v2023.09.16
 orientation = portrait
 fullscreen = 0
