@@ -24,7 +24,7 @@ PREFIX = "assistant> "
 # Set this to True ONLY if searches still fail with "self signed certificate in certificate chain" after everything
 # else. The phone's network is then rewriting https traffic, and this lets the search tool accept it anyway.
 # That is safe enough for search snippets, but it means a network in the middle could change what you read.
-ALLOW_UNVERIFIED_SEARCH = False
+ALLOW_UNVERIFIED_SEARCH = True
 
 SYSTEM_CA_DIRS = ("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts")
 _PEM = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
