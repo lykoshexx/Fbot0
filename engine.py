@@ -15,9 +15,52 @@ import json
 import os
 import re
 import shutil
+import ssl
 import sys
+import urllib.request
 
 PREFIX = "assistant> "
+
+# Set this to True ONLY if searches still fail with "self signed certificate in certificate chain" after everything
+# else. The phone's network is then rewriting https traffic, and this lets the search tool accept it anyway.
+# That is safe enough for search snippets, but it means a network in the middle could change what you read.
+ALLOW_UNVERIFIED_SEARCH = False
+
+SYSTEM_CA_DIRS = ("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts")
+_PEM = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
+
+
+def build_ca_bundle(dest, dirs=SYSTEM_CA_DIRS):
+    """One PEM file with certifi's certificates AND the phone's own system certificates. Returns its path or None."""
+    pems = []
+    try:
+        import certifi
+        with open(certifi.where(), encoding="ascii", errors="ignore") as f:
+            pems += _PEM.findall(f.read())
+    except Exception:
+        pass
+    for d in dirs:
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            try:
+                with open(os.path.join(d, n), encoding="ascii", errors="ignore") as f:
+                    pems += _PEM.findall(f.read())
+            except OSError:
+                pass
+    if not pems:
+        return None
+    tmp = dest + ".tmp"
+    with open(tmp, "w", encoding="ascii") as f:
+        f.write("\n".join(dict.fromkeys(pems)) + "\n")
+    os.replace(tmp, dest)
+    return dest
+
+
+def _is_cert_error(ex):
+    return isinstance(ex, ssl.SSLError) or isinstance(getattr(ex, "reason", None), ssl.SSLError)
 
 
 def join_parts(folder, name="model.npz"):
@@ -106,6 +149,12 @@ class Engine:
         if self.gpt is not None:
             return
         join_parts(self.dir)
+        try:                                 # trust certifi's list plus the phone's own certificate store
+            bundle = build_ca_bundle(os.path.join(self.notes_dir, "ca-bundle.pem"))
+            if bundle:
+                os.environ["SSL_CERT_FILE"] = bundle
+        except Exception:
+            pass
         if self.dir not in sys.path:
             sys.path.insert(0, self.dir)
         import fbot7_tools as ft            # imports fbot7 as well
@@ -113,12 +162,22 @@ class Engine:
         self.net_error = None
         _orig_get = ft._get_json             # the search tool swallows network errors: note the last one
 
+        def _unverified_get(url):
+            req = urllib.request.Request(url, headers={"User-Agent": "fbot7-tools/2.0 (personal offline-first chatbot)"})
+            with urllib.request.urlopen(req, timeout=ft.SEARCH_TIMEOUT, context=ssl._create_unverified_context()) as r:
+                return json.loads(r.read().decode("utf-8", "replace"))
+
         def _noting_get(url):
             try:
                 return _orig_get(url)
             except Exception as ex:
+                if ALLOW_UNVERIFIED_SEARCH and _is_cert_error(ex):
+                    try:
+                        return _unverified_get(url)
+                    except Exception as ex2:
+                        ex = ex2
                 self.net_error = "%s: %s" % (type(ex).__name__, ex)
-                raise
+                raise ex
         ft._get_json = _noting_get
         ft.NOTES_PATH = os.path.join(self.notes_dir, "notebook.json")
         with contextlib.redirect_stdout(io.StringIO()):
