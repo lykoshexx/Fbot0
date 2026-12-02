@@ -21,6 +21,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BOT_DIR = HERE
 sys.path.insert(0, HERE)
 
+try:                                  # Android has no CA list Python can find: use certifi's, or https searches fail
+    import certifi
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+except Exception:
+    pass
+
 BG = (0.07, 0.08, 0.10, 1)
 BOT_BUBBLE = (0.16, 0.18, 0.22, 1)
 USER_BUBBLE = (0.13, 0.42, 0.78, 1)
